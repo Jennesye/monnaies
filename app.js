@@ -161,15 +161,31 @@ $('ph-go').onclick=()=>{stop=!stop;ecrit('reglages',stop,'pause-images');if(!sto
 // ---------- affichage ----------
 const jour=d=>new Date(d).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'});
 const vue=v=>/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v)?v:'';
-const carteT=t=>`<button class="carte" data-t="${esc(t.id)}"><img src="${vue(t.vues[0])}" alt=""><b>${esc(t.nom||t.fiche?.nom||'Monnaie du '+new Date(t.date).toLocaleDateString('fr-FR',{day:'numeric',month:'long'}))}</b><span class="etat ${t.etat==='reponse'?'fort':''}">${t.etat==='attente'&&reseau?(cle?'En attente':'Nom à trouver'):ETATS[t.etat]}</span>${t.lieu?`<span class="small" style="display:block">${esc(t.lieu)}</span>`:''}</button>`;
+const carteT=t=>`<button class="carte" data-t="${esc(t.id)}"><img src="${vue(t.vues[0])}" alt=""><b>${esc(t.nom||t.fiche?.nom||'Monnaie du '+new Date(t.date).toLocaleDateString('fr-FR',{day:'numeric',month:'long'}))}</b><span class="etat ${t.etat==='reponse'?'fort':''}">${t.etat==='attente'&&reseau?(cle?'En attente':'Nom à trouver'):ETATS[t.etat]}</span>${qte(t)>1?` <span class="etat">× ${qte(t)}</span>`:''}${[t.lieu,t.boite].filter(Boolean).map(x=>`<span class="small" style="display:block">${esc(x)}</span>`).join('')}</button>`;
+// ---------- médaillier : époque, boîte, état, quantité ----------
+const ETAT=['Très usée','Usée','Belle','Très belle','Superbe'],qte=t=>Math.max(1,Math.round(+t.qte)||1),pl=(n,m)=>`${n} ${m}${n>1?'s':''}`;
+const epoque=t=>t.ep||(t.etat==='ok'?toutes().find(f=>f.id===t.ref)?.ep:'')||(t.etat==='ok'||t.etat==='reponse'?t.fiche?.epoque:'')||'';
+const boites=()=>[...new Set(carnet.map(t=>t.boite).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fr',{numeric:true}));
+const nomT=t=>t.nom||t.fiche?.nom||'';
+let rang={par:'ep',tri:'date'};
+function medaillier(){
+  const q=norme($('c-q').value),l=carnet.filter(t=>norme([t.nom,t.fiche?.nom,t.lieu,t.note,t.boite,t.cote,FAM[epoque(t)]].join(' ')).includes(q)),n=carnet.reduce((a,t)=>a+qte(t),0),ok=carnet.filter(t=>t.etat==='ok').length;
+  $('c-compte').textContent=carnet.length?`${pl(n,'pièce')}${n>carnet.length?` pour ${pl(carnet.length,'fiche')}`:''}, ${ok?`${pl(ok,'fiche')} validée${ok>1?'s':''}`:'aucune fiche validée'}.${q?` ${pl(l.length,'résultat')}.`:''}`:'Ton médaillier est vide pour le moment. Filme une première monnaie pour la ranger ici.';
+  $('c-tri').hidden=!carnet.length;
+  const cmp={nom:(a,b)=>!nomT(a)-!nomT(b)||nomT(a).localeCompare(nomT(b),'fr',{numeric:true}),lieu:(a,b)=>!a.lieu-!b.lieu||(a.lieu||'').localeCompare(b.lieu||'','fr'),date:(a,b)=>b.date-a.date}[rang.tri];l.sort((a,b)=>cmp(a,b)||b.date-a.date);
+  const g=rang.par==='ep'?[...Object.keys(FAM),''].map(k=>[FAM[k]||'Époque à préciser',l.filter(t=>(FAM[epoque(t)]?epoque(t):'')===k)]):rang.par==='boite'?[...boites(),''].map(k=>[k||'Pas encore rangées',l.filter(t=>(t.boite||'')===k),k]):[['',l]];
+  $('c-liste').innerHTML=g.filter(x=>x[1].length).map(([nom,ts,b])=>`<section class="groupe">${nom?`<div class="tete"><h3>${esc(nom)}</h3><span class="small">${pl(ts.reduce((a,t)=>a+qte(t),0),'pièce')}</span>${b?`<button data-ren="${esc(b)}" aria-label="Renommer ${esc(b)}">Renommer</button>`:''}</div>`:''}<div class="grid">${ts.map(carteT).join('')}</div></section>`).join('');
+}
+for(const [k,i] of [['par','c-par'],['tri','c-tri-s']])$(i).onchange=e=>{rang={...rang,[k]:e.target.value};ecrit('reglages',rang,'rangement').catch(()=>{});medaillier()};
+$('c-liste').onclick=e=>{const b=e.target.closest('[data-ren]');if(!b)return;const a=b.dataset.ren,t=b.parentElement;
+  t.innerHTML=`<label style="flex:1">Nouveau nom<input maxlength="40" value="${esc(a)}"></label><button class="main">Enregistrer</button>`;const i=t.querySelector('input');i.focus();
+  t.querySelector('button').onclick=async()=>{const v=i.value.trim();try{if(v&&v!==a)for(const x of carnet.filter(x=>x.boite===a)){x.boite=v;await garde(x)}medaillier()}catch(e){t.insertAdjacentHTML('beforeend','<p class="alerte">Le nom n’a pas pu être enregistré. Réessaie.</p>')}}};
 function dessine(){
   const a=carnet.filter(t=>t.etat==='reponse'),b=carnet.filter(t=>['attente','encours','erreur'].includes(t.etat));
   $('cle-avis').hidden=!cleKo;if(cleKo)$('cle-avis').querySelector('b').textContent=cleKo;
   $('a-valider').innerHTML=a.length?`<h2>Est-ce que c'est ça ?</h2><div class="grid" style="margin-bottom:32px">${a.map(carteT).join('')}</div>`:'';
   $('en-attente').innerHTML=b.length?`<h2>${cle?'En attente':'Nom à trouver'}</h2><p class="small">${cle?'La recherche se fait quand l’appli est ouverte et que tu as du réseau.':'Ouvre une monnaie pour chercher dans le guide, écrire son nom ou partager ses photos.'}</p><div class="grid">${b.map(carteT).join('')}</div>`:a.length?'':'<h2>Rien en attente</h2><p>Les monnaies que tu filmes apparaissent ici, même sans réseau.</p>';
-  const q=norme($('c-q').value),l=carnet.filter(t=>norme([t.nom,t.fiche?.nom,t.lieu,t.note].join(' ')).includes(q));
-  const ok=carnet.filter(t=>t.etat==='ok').length;$('c-compte').textContent=carnet.length?`${carnet.length} trouvaille${carnet.length>1?'s':''}, dont ${ok} validée${ok>1?'s':''}.`:'Ton carnet est vide pour le moment.';
-  $('c-liste').innerHTML=l.map(carteT).join('');
+  medaillier();
 }
 const dlst=l=>`<dl>${l.filter(x=>x[1]).map(x=>`<div><dt>${x[0]}</dt><dd>${esc(x[1])}</dd></div>`).join('')}</dl>`;
 const ul=(t,a)=>arr(a).length?`<h3 style="margin-top:20px">${t}</h3><ul>${arr(a).map(x=>`<li>${typeof x==='object'?`<b>${esc(x.nom)}</b> : ${esc(x.difference)}`:esc(x)}</li>`).join('')}</ul>`:'';
@@ -194,13 +210,15 @@ function fiche(id){
   if(gf&&!(f&&norme(f.nom)===norme(t.nom)))h+=techGuide(gf);
   if(t.etat==='ok')h+=album(k);
   h+=blocCat(t.cat?'':f?.numista||t.nom||f?.nom||'',t.cat);
+  h+=`<h3 style="margin-top:28px">Dans mon médaillier</h3><div class="form"><label>Rangée dans<select id="o-boite"><option value="">Pas encore rangée</option>${boites().map(b=>`<option ${t.boite===b?'selected':''}>${esc(b)}</option>`).join('')}<option value="+">Nouvelle boîte…</option></select></label><label id="boite-n" hidden>Nom de la boîte<input id="o-boite-n" maxlength="40" autocomplete="off" placeholder="Exemple : Classeur 1"></label><label>Époque<select id="o-ep"><option value="">${t.ep||!epoque(t)?'Je ne sais pas':esc(FAM[epoque(t)]||'Je ne sais pas')}</option>${Object.entries(FAM).map(([k,v])=>`<option value="${k}" ${t.ep===k?'selected':''}>${v}</option>`).join('')}</select></label><label>État<select id="o-cote"><option value="">Non précisé</option>${ETAT.map(x=>`<option ${t.cote===x?'selected':''}>${x}</option>`).join('')}</select></label><label>Combien j'en ai<input id="o-qte" type="number" inputmode="numeric" min="1" max="9999" value="${qte(t)}"></label></div>`;
   h+=`<h3 style="margin-top:28px">Mes observations</h3><div class="form">${OBS.map(o=>!o[2]?`<label>${o[1]}<input id="o-${o[0]}" autocomplete="off" ${o[0]==='lettres'?'autocapitalize="characters"':'inputmode="decimal"'} value="${esc(t.obs[o[0]]||'')}"></label>`:`<label>${o[1]}<select id="o-${o[0]}"><option value="">Je ne sais pas</option>${o[2].map(x=>`<option ${t.obs[o[0]]===x?'selected':''}>${x}</option>`).join('')}</select></label>`).join('')}<label class="wide">Lieu<input id="o-lieu" autocomplete="off" value="${esc(t.lieu)}"></label><label class="wide">Notes<textarea id="o-note" rows="2">${esc(t.note)}</textarea></label></div>
   <p class="small" id="gps-t">${esc(ouGps(t))}</p><p class="small" id="f-etat" role="status">Filmée le ${jour(t.date)}. Tes observations s'enregistrent toutes seules.</p>
   <div class="row"><button id="gps">${t.gps?'Refaire la position':'Noter ma position'}</button>${t.gps?'<button id="voir-carte">Voir sur la carte</button>':''}${t.etat==='encours'||!cle?'':`<button id="relance">${f||t.etat==='erreur'?'Relancer la recherche':'Chercher maintenant'}</button>`}${navigator.canShare?'<button id="partage">Partager les photos</button>':''}<button id="g-aide">Ouvrir le guide</button><button class="bad" id="sup">Supprimer</button></div>`;
   ouvre(h);
   const dit=x=>{if($('f-etat'))$('f-etat').textContent=x},on=(i,fn)=>{if($(i))$(i).onclick=()=>Promise.resolve(fn()).catch(()=>dit('Ça n’a pas été enregistré. Réessaie.'))};
-  const lit=()=>{for(const o of OBS)t.obs[o[0]]=$('o-'+o[0]).value.trim()||undefined;t.lieu=$('o-lieu').value.trim();t.note=$('o-note').value.trim()};
-  for(const i of [...OBS.map(o=>o[0]),'lieu','note'])$('o-'+i).onchange=()=>{lit();garde(t).then(()=>{dit('Enregistré.');dessine()},()=>dit('Ça n’a pas été enregistré. Réessaie.'))};
+  const lit=()=>{for(const o of OBS)t.obs[o[0]]=$('o-'+o[0]).value.trim()||undefined;t.lieu=$('o-lieu').value.trim();t.note=$('o-note').value.trim();t.ep=$('o-ep').value;t.cote=$('o-cote').value;t.qte=Math.min(9999,Math.max(1,Math.round(+$('o-qte').value)||1));const b=$('o-boite').value;t.boite=b==='+'?$('o-boite-n').value.trim():b};
+  $('o-boite').addEventListener('change',()=>{const n=$('o-boite').value==='+';$('boite-n').hidden=!n;if(n)$('o-boite-n').focus()});
+  for(const i of [...OBS.map(o=>o[0]),'lieu','note','ep','cote','qte','boite','boite-n'])$('o-'+i).onchange=()=>{lit();garde(t).then(()=>{dit('Enregistré.');dessine()},()=>dit('Ça n’a pas été enregistré. Réessaie.'))};
   const relance=async()=>{lit();t.etat='attente';t.essais=0;t.erreur='';pause=0;cleKo='';await garde(t);dessine();fiche(id);if(!cle)dit('Ajoute ta clé dans les réglages pour lancer la recherche.');else if(!reseau)dit('Pas de réseau. La recherche partira dès que tu en auras, appli ouverte.');file()};
   on('oui',()=>valide(t,f.nom));on('non',()=>{$('corrige').hidden=false;$('vrai').focus()});
   on('sais-pas',async()=>{t.etat='inconnue';await garde(t);dessine();$('d').close()});
@@ -275,7 +293,7 @@ function ficheG(id){const f=toutes().find(x=>x.id===id);if(!f)return;ouvert='g:'
   brancheCat(null,f);
   for(const b of $('d').querySelectorAll('[data-retire]'))b.onclick=async()=>{const l=photos.get(id).filter((_,i)=>i!=b.dataset.retire);await gardePh(id,l);guide();ficheG(id)};
   if(!photos.has(id)&&reseau)commons(f.q||f.nom).then(async l=>{await gardePh(id,l);guide();if(ouvert==='g:'+id)ficheG(id)}).catch(()=>{if(ouvert==='g:'+id&&$('ph-f'))$('ph-f').textContent='Wikimedia ne répond pas pour le moment. Rouvre la fiche dans quelques minutes.'})}
-$('g-q').oninput=()=>{limite=40;guide()};$('g-plus').onclick=()=>{limite+=40;guide()};$('c-q').oninput=dessine;
+$('g-q').oninput=()=>{limite=40;guide()};$('g-plus').onclick=()=>{limite+=40;guide()};$('c-q').oninput=medaillier;
 document.addEventListener('click',e=>{const b=e.target.closest('[data-t],[data-g]');if(b)b.dataset.t?fiche(b.dataset.t):ficheG(b.dataset.g)});
 
 // ---------- carte ----------
@@ -311,8 +329,8 @@ $('sauve').onclick=async()=>{const n=`monnaies-${new Date().toLocaleDateString('
   const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);$('s-etat').textContent='Sauvegarde créée. La clé n’est pas dedans.'};
 $('restaure').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const j=JSON.parse(await f.text());if(j.appli!=='monnaies')throw 0;let n=0;
   for(const g of arr(j.perso))if(g?.id&&/^p-\w+$/.test(g.id)&&!perso.some(x=>x.id===g.id)){const p={...g,nom:String(g.nom||'?'),met:String(g.met||''),mot:String(g.mot||''),dmin:+g.dmin||0,dmax:+g.dmax||0,poids:String(g.poids||''),ressemble:String(g.ressemble||'')};perso.push(p);await ecrit('perso',p)}
-  for(const t of arr(j.carnet))if(t?.id&&/^\w+$/.test(t.id)&&ETATS[t.etat]&&!carnet.some(x=>x.id===t.id)){await garde({...t,cat:t.cat?.titre?{id:+t.cat.id||0,titre:String(t.cat.titre),url:String(t.cat.url||'')}:null,vues:arr(t.vues).map(String).filter(vue),gps:t.gps&&isFinite(t.gps.lat)&&isFinite(t.gps.lon)?{lat:+t.gps.lat,lon:+t.gps.lon,prec:+t.gps.prec||0}:null,obs:t.obs||{},rejets:arr(t.rejets),etat:t.etat==='encours'?'attente':t.etat});n++}
-  carnet.sort((a,b)=>b.date-a.date);$('s-etat').textContent=n?`${n} trouvaille${n>1?'s':''} restaurée${n>1?'s':''}.`:'Tout était déjà dans le carnet.';dessine();guide()}catch(x){$('s-etat').textContent='Ce fichier n’est pas une sauvegarde lisible.'}};
+  for(const t of arr(j.carnet))if(t?.id&&/^\w+$/.test(t.id)&&ETATS[t.etat]&&!carnet.some(x=>x.id===t.id)){await garde({...t,boite:String(t.boite||'').slice(0,40),cote:ETAT.includes(t.cote)?t.cote:'',ep:FAM[t.ep]?t.ep:'',qte:qte(t),cat:t.cat?.titre?{id:+t.cat.id||0,titre:String(t.cat.titre),url:String(t.cat.url||'')}:null,vues:arr(t.vues).map(String).filter(vue),gps:t.gps&&isFinite(t.gps.lat)&&isFinite(t.gps.lon)?{lat:+t.gps.lat,lon:+t.gps.lon,prec:+t.gps.prec||0}:null,obs:t.obs||{},rejets:arr(t.rejets),etat:t.etat==='encours'?'attente':t.etat});n++}
+  carnet.sort((a,b)=>b.date-a.date);$('s-etat').textContent=n?`${n} trouvaille${n>1?'s':''} restaurée${n>1?'s':''}.`:'Tout était déjà dans ton médaillier.';dessine();guide()}catch(x){$('s-etat').textContent='Ce fichier n’est pas une sauvegarde lisible.'}};
 
 // ---------- démarrage ----------
 const pret=t=>$('pret').textContent=t;
@@ -324,5 +342,5 @@ if('serviceWorker' in navigator){navigator.serviceWorker.addEventListener('messa
 (async()=>{va('film');
   try{fiches=await(await fetch('fiches.json')).json()}catch(e){msg('Le guide n’a pas pu être chargé. Rouvre l’appli avec du réseau.',true)}
   try{[carnet,perso,cle,numi]=await Promise.all([tous('carnet'),tous('perso'),regle('cle'),regle('numista')]);cle=cle||'';numi=numi||'';carnet.sort((a,b)=>b.date-a.date);for(const t of carnet)if(t.etat==='encours')t.etat='attente';for(const p of await tous('photos'))if(p.v===2||arr(p.liste).length)photos.set(p.id,arr(p.liste));navigator.storage?.persist?.()}catch(e){msg('La mémoire du téléphone est inaccessible : rien ne sera enregistré. Quitte la navigation privée.',true)}
-  stop=!!await regle('pause-images').catch(()=>false);dessine();guide();sonde()})();
+  stop=!!await regle('pause-images').catch(()=>false);{const g=await regle('rangement').catch(()=>null);if(g&&['ep','boite','rien'].includes(g.par)&&['date','nom','lieu'].includes(g.tri))rang=g;$('c-par').value=rang.par;$('c-tri-s').value=rang.tri}dessine();guide();sonde()})();
 }
