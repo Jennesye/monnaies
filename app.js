@@ -50,6 +50,41 @@ async function recoit(input){
   dessine();fiche(t.id);file();
   if(input.id!=='galerie')position(t,true);
 }
+// ---------- résultat copié depuis la page « Mes monnaies » ----------
+const AGE={'France moderne':'Mo','Jeton ou médaille':'Je',Autre:'Je'};
+function colis(x){
+  let j;try{j=JSON.parse(String(x).trim().replace(/^MONNAIES1:/,''))}catch(e){return null}
+  const c=(v,n=600)=>typeof v==='string'||typeof v==='number'?String(v).slice(0,n):'',r=j?.fiche;if(!r||typeof r!=='object'||!c(r.nom,120))return null;
+  const f={est_monnaie:r.est_monnaie!==false,confiance:SUR[r.confiance]?r.confiance:'faible',epoque:AGE[r.famille]||Object.keys(FAM).find(k=>FAM[k]===r.famille)||''};
+  for(const k of ['nom','resume','lu','pays','autorite','valeur','annees','atelier','metal','diametre','poids','avers','revers','tranche','histoire','precautions'])f[k]=c(r[k],k==='nom'?120:1500);
+  for(const k of ['indices','tests'])f[k]=arr(r[k]).map(v=>c(v)).filter(Boolean).slice(0,6);
+  f.autres=arr(r.autres).filter(a=>a&&typeof a==='object').map(a=>({nom:c(a.nom,120),difference:c(a.difference)})).slice(0,6);
+  const d=(f.diametre.match(/\d+(?:[.,]\d+)?/g)||[]).map(v=>+v.replace(',','.')).filter(v=>v>4&&v<100);if(d.length)f.guide={diametre_min:Math.min(...d),diametre_max:Math.max(...d)};
+  const o=j.obs||{};return{f,cle:c(j.id,40),url:/^https:\/\/claude\.ai\/[\w/-]+$/.test(j.url)?j.url:'',date:+j.date>0?+j.date:Date.now(),vues:arr(j.vues).map(String).filter(vue).slice(0,MAX),lieu:c(o.lieu,200),note:c(o.note,2000),obs:Object.fromEntries(OBS.map(x=>[x[0],c(o[x[0]],200)||undefined]))};
+}
+async function recoitColis(x,t,dire){
+  const k=colis(x);if(!k)return dire('Je ne trouve pas de résultat à coller. Dans Mes monnaies, touche « Copier pour Monnaies », puis reviens ici.');
+  const deja=k.cle&&carnet.find(y=>y.colis===k.cle);if(deja&&deja!==t){fiche(deja.id);return}
+  if(!t&&!k.vues.length)return dire('Il manque les photos dans ce résultat. Copie-le à nouveau.');
+  const neuf=t?{...t}:{id:nid(),date:k.date,vues:k.vues,lieu:k.lieu,note:k.note,gps:null,obs:k.obs,essais:0,rejets:[],nom:''};
+  Object.assign(neuf,{fiche:k.f,etat:'reponse',erreur:'',ref:cherche(k.f.nom)?.id||null,colis:k.cle});
+  try{await ecrit('carnet',neuf)}catch(e){return dire('Le téléphone n’a plus de place pour enregistrer. Libère de l’espace, puis réessaie.')}
+  if(t)Object.assign(t,neuf);else{t=neuf;carnet.unshift(t)}
+  if(k.url&&k.url!==page){page=k.url;ecrit('reglages',page,'page').catch(()=>{});lienPage()}
+  dire('');dessine();fiche(t.id);
+  if(reseau&&k.f.est_monnaie)photosPour(t).then(()=>maj(t)).catch(()=>{});
+}
+let page='';
+const lienPage=()=>{$('ouvre-page').hidden=!page;if(page)$('ouvre-page').href=page};
+// lit le presse-papiers ; si le téléphone refuse, propose une case où coller à la main
+async function colle(t,zone,dire){
+  let x='';try{x=await navigator.clipboard.readText()}catch(e){}
+  if(x)return recoitColis(x,t,dire);
+  zone.innerHTML='<label style="margin-top:12px">Appuie longtemps ici, puis touche Coller<textarea rows="2"></textarea></label>';const a=zone.querySelector('textarea');a.focus();
+  const ok=v=>{zone.innerHTML='';return recoitColis(v,t,dire)};a.onpaste=e=>{const v=e.clipboardData?.getData('text');if(v){e.preventDefault();ok(v)}};a.oninput=()=>ok(a.value);
+}
+$('colle').onclick=()=>colle(null,$('colle-zone'),x=>{$('colle-etat').textContent=x});
+
 // la position est relevée au moment du film ; pour une ancienne photo, seulement à la demande
 function position(t,auto){
   const dit=x=>{if(ouvert===t.id&&$('gps-t'))$('gps-t').textContent=x};
@@ -203,24 +238,24 @@ function fiche(id){
   let h=`<h2>${esc(t.nom||f?.nom||'Ta monnaie')}</h2><p><span class="etat">${t.etat==='attente'&&!cle?'Nom à trouver':ETATS[t.etat]}</span> ${rep&&monnaie?`<span class="etat fort">${SUR[f.confiance]||'Incertain'}</span>`:''}</p><div class="strip">${t.vues.map((v,i)=>`<figure><img src="${vue(v)}" alt="Ta monnaie, photo ${i+1}">${t.vues.length>1&&t.etat!=='encours'?`<button data-ote="${i}" aria-label="Retirer la photo ${i+1}" style="margin-top:8px">Retirer</button>`:''}</figure>`).join('')}</div>`;
   if(t.etat!=='encours')h+=`<p class="small" id="v-etat" role="status">${t.vues.length} photo${t.vues.length>1?'s':''} sur ${MAX}. ${t.vues.length<MAX?'Prends les deux faces, de près, puis avec la lumière de côté.':'Retire une photo pour la remplacer.'}</p>${t.vues.length<MAX?`<div class="row"><span class="pick">Ajouter une photo<input id="v-photo" type="file" accept="image/*" capture="environment" aria-label="Ajouter une photo"></span><span class="pick">Mes photos<input id="v-galerie" type="file" accept="image/*" multiple aria-label="Ajouter depuis mes photos"></span></div>`:''}`;
   if(t.erreur)h+=`<p class="alerte">${esc(t.erreur)}</p>`;
-  if(rep&&monnaie)h+=`<h3>Compare avec ces photos</h3>${album(k)||'<p class="small">Aucune photo de comparaison trouvée.</p>'}<div class="avis"><h3>C'est bien « ${esc(f.nom)} » ?</h3><div class="row" style="margin-top:12px"><button class="main" id="oui">Oui, c'est ça</button><button id="non">Non</button><button id="sais-pas">Je ne sais pas</button></div><div id="corrige" hidden><label style="margin-top:14px">Si tu connais le vrai nom<input id="vrai" list="noms" autocomplete="off"></label><datalist id="noms">${toutes().map(x=>`<option value="${esc(x.nom)}">`).join('')}</datalist><div class="row" style="margin-top:10px"><button class="main" id="vrai-ok">Enregistrer ce nom</button><button id="autre">Chercher autre chose</button></div></div></div>`;
-  if(!rep&&t.etat!=='ok'&&t.etat!=='encours')h+=`<div class="avis">${!cle&&navigator.canShare?`<h3>Trouver son nom</h3><p>Gratuit, avec ton compte Claude : touche le bouton, choisis l'appli Claude, puis envoie.</p><button class="main" id="trouve">Trouver son nom</button><p class="small" id="p-etat" role="status"></p>`:''}<label style="margin-top:14px">${!cle&&navigator.canShare?'Écris ici le nom donné par Claude':'Tu connais son nom ?'}<input id="vrai" list="noms" autocomplete="off"></label><datalist id="noms">${toutes().map(x=>`<option value="${esc(x.nom)}">`).join('')}</datalist><div class="row" style="margin-top:10px"><button class="main" id="vrai-ok">Enregistrer ce nom</button></div></div>`;
+  if(rep&&monnaie)h+=`<h3 style="margin-top:28px">Compare avec ces photos</h3>${album(k)||'<p class="small">Aucune photo de comparaison trouvée.</p>'}<div class="avis"><h3>C'est bien « ${esc(f.nom)} » ?</h3><div class="row" style="margin-top:12px"><button class="main" id="oui">Oui, c'est ça</button><button id="non">Non</button><button id="sais-pas">Je ne sais pas</button></div><div id="corrige" hidden><label style="margin-top:14px">Si tu connais le vrai nom<input id="vrai" list="noms" autocomplete="off"></label><datalist id="noms">${toutes().map(x=>`<option value="${esc(x.nom)}">`).join('')}</datalist><div class="row" style="margin-top:10px"><button class="main" id="vrai-ok">Enregistrer ce nom</button><button id="autre">Chercher autre chose</button></div></div></div>`;
+  if(!rep&&t.etat!=='ok'&&t.etat!=='encours')h+=`<div class="avis">${!cle&&navigator.canShare?`<h3>Trouver son nom</h3><p>Touche le bouton, choisis l'appli Claude, puis envoie. Une nouvelle discussion s'ouvre.</p><button class="main" id="trouve">Trouver son nom</button><p class="small" id="p-etat" role="status"></p>`:''}${cle?'':'<button id="colle-f">Coller le résultat de Mes monnaies</button><div id="colle-fz"></div><p class="small" id="colle-fe" role="status"></p>'}<label style="margin-top:14px">${!cle&&navigator.canShare?'Écris ici le nom donné par Claude':'Tu connais son nom ?'}<input id="vrai" list="noms" autocomplete="off"></label><datalist id="noms">${toutes().map(x=>`<option value="${esc(x.nom)}">`).join('')}</datalist><div class="row" style="margin-top:10px"><button class="main" id="vrai-ok">Enregistrer ce nom</button></div></div>`;
   if(rep&&!monnaie)h+=`<p>${esc(f.resume)}</p><button class="main" id="force">Si, c'est bien une monnaie</button>`;
   if(f&&monnaie&&(t.etat!=='ok'||norme(f.nom)===norme(t.nom)))h+=techClaude(f);
-  if(gf&&!(f&&norme(f.nom)===norme(t.nom)))h+=techGuide(gf);
+  if(gf&&!(f&&norme(f.nom)===norme(t.nom)))h+=techGuide(gf);else if(gf&&!gf.perso)h+=`<h3 style="margin-top:28px">Dans le catalogue</h3>`+techGuide(gf);
   if(t.etat==='ok')h+=album(k);
   const plie=!rep&&t.etat!=='ok'&&t.etat!=='encours';if(plie)h+=`<details id="plus"><summary style="padding:14px 0;font-weight:600">Ajouter des infos (facultatif)</summary>`;
   h+=blocCat(t.cat?'':f?.numista||t.nom||f?.nom||'',t.cat);
   h+=`<h3 style="margin-top:28px">Dans mon médaillier</h3><div class="form"><label>Rangée dans<select id="o-boite"><option value="">Pas encore rangée</option>${boites().map(b=>`<option ${t.boite===b?'selected':''}>${esc(b)}</option>`).join('')}<option value="+">Nouvelle boîte…</option></select></label><label id="boite-n" hidden>Nom de la boîte<input id="o-boite-n" maxlength="40" autocomplete="off" placeholder="Exemple : Classeur 1"></label><label>Époque<select id="o-ep"><option value="">${t.ep||!epoque(t)?'Je ne sais pas':esc(FAM[epoque(t)]||'Je ne sais pas')}</option>${Object.entries(FAM).map(([k,v])=>`<option value="${k}" ${t.ep===k?'selected':''}>${v}</option>`).join('')}</select></label><label>État<select id="o-cote"><option value="">Non précisé</option>${ETAT.map(x=>`<option ${t.cote===x?'selected':''}>${x}</option>`).join('')}</select></label><label>Combien j'en ai<input id="o-qte" type="number" inputmode="numeric" min="1" max="9999" value="${qte(t)}"></label></div>`;
   h+=`<h3 style="margin-top:28px">Mes observations</h3><div class="form">${OBS.map(o=>!o[2]?`<label>${o[1]}<input id="o-${o[0]}" autocomplete="off" ${o[0]==='lettres'?'autocapitalize="characters"':'inputmode="decimal"'} value="${esc(t.obs[o[0]]||'')}"></label>`:`<label>${o[1]}<select id="o-${o[0]}"><option value="">Je ne sais pas</option>${o[2].map(x=>`<option ${t.obs[o[0]]===x?'selected':''}>${x}</option>`).join('')}</select></label>`).join('')}<label class="wide">Lieu<input id="o-lieu" autocomplete="off" value="${esc(t.lieu)}"></label><label class="wide">Notes<textarea id="o-note" rows="2">${esc(t.note)}</textarea></label></div>${plie?'</details>':''}
   <p class="small" id="gps-t">${esc(ouGps(t))}</p><p class="small" id="f-etat" role="status">Filmée le ${jour(t.date)}. Tes observations s'enregistrent toutes seules.</p>
-  <div class="row"><button id="gps">${t.gps?'Refaire la position':'Noter ma position'}</button>${t.gps?'<button id="voir-carte">Voir sur la carte</button>':''}${t.etat==='encours'||!cle?'':`<button id="relance">${f||t.etat==='erreur'?'Relancer la recherche':'Chercher maintenant'}</button>`}${navigator.canShare&&!(plie&&!cle)?'<button id="partage">Partager les photos</button>':''}<button id="g-aide">Ouvrir le guide</button><button class="bad" id="sup">Supprimer</button></div>`;
+  <div class="row"><button id="gps">${t.gps?'Refaire la position':'Noter ma position'}</button>${t.gps?'<button id="voir-carte">Voir sur la carte</button>':''}${t.etat==='encours'||!cle?'':`<button id="relance">${f||t.etat==='erreur'?'Relancer la recherche':'Chercher maintenant'}</button>`}${navigator.canShare&&!(plie&&!cle)?'<button id="partage">Partager les photos</button>':''}<button id="g-aide">Ouvrir le catalogue</button><button class="bad" id="sup">Supprimer</button></div>`;
   ouvre(h);
   const dit=x=>{if($('f-etat'))$('f-etat').textContent=x},on=(i,fn)=>{if($(i))$(i).onclick=()=>Promise.resolve(fn()).catch(()=>dit('Ça n’a pas été enregistré. Réessaie.'))};
   const lit=()=>{for(const o of OBS)t.obs[o[0]]=$('o-'+o[0]).value.trim()||undefined;t.lieu=$('o-lieu').value.trim();t.note=$('o-note').value.trim();t.ep=$('o-ep').value;t.cote=$('o-cote').value;t.qte=Math.min(9999,Math.max(1,Math.round(+$('o-qte').value)||1));const b=$('o-boite').value;t.boite=b==='+'?$('o-boite-n').value.trim():b};
   $('o-boite').addEventListener('change',()=>{const n=$('o-boite').value==='+';$('boite-n').hidden=!n;if(n)$('o-boite-n').focus()});
   for(const i of [...OBS.map(o=>o[0]),'lieu','note','ep','cote','qte','boite','boite-n'])$('o-'+i).onchange=()=>{lit();garde(t).then(()=>{dit('Enregistré.');dessine()},()=>dit('Ça n’a pas été enregistré. Réessaie.'))};
-  const relance=async()=>{lit();t.etat='attente';t.essais=0;t.erreur='';pause=0;cleKo='';await garde(t);dessine();fiche(id);if(!cle)dit('Ajoute ta clé dans les réglages pour lancer la recherche.');else if(!reseau)dit('Pas de réseau. La recherche partira dès que tu en auras, appli ouverte.');file()};
+  const relance=async()=>{lit();t.etat='attente';t.essais=0;t.erreur='';pause=0;cleKo='';await garde(t);dessine();fiche(id);if(!cle)dit('Cette monnaie est de nouveau à trouver.');else if(!reseau)dit('Pas de réseau. La recherche partira dès que tu en auras, appli ouverte.');file()};
   on('oui',()=>valide(t,f.nom));on('non',()=>{$('corrige').hidden=false;$('vrai').focus()});
   on('sais-pas',async()=>{t.etat='inconnue';await garde(t);dessine();$('d').close()});
   on('vrai-ok',async()=>{const n=$('vrai').value.trim();if(!n)return;if(f&&norme(n)!==norme(f.nom))t.rejets=[...new Set([...arr(t.rejets),f.nom])];await valide(t,n)});
@@ -228,6 +263,7 @@ function fiche(id){
   on('force',()=>{t.force=true;return relance()});
   on('relance',()=>{t.nom='';t.ref=null;photos.delete('t-'+t.id);return relance()});
   on('g-aide',()=>{$('d').close();$('g-det').open=true;va('guide')});
+  on('colle-f',()=>{lit();return colle(t,$('colle-fz'),x=>{if($('colle-fe'))$('colle-fe').textContent=x})});
   on('gps',()=>position(t,false));
   const ditV=x=>{if($('v-etat'))$('v-etat').textContent=x},change=async v=>{const avant=t.vues;t.vues=v;try{await garde(t)}catch(e){t.vues=avant;return ditV('Ça n’a pas été enregistré. Libère de la place dans le téléphone, puis réessaie.')}dessine();guide();if(ouvert===id)fiche(id)};
   for(const i of ['v-photo','v-galerie'])if($(i))$(i).onchange=async e=>{const l=[...e.target.files];e.target.value='';if(!l.length)return;lit();ditV('Préparation des images…');for(const k of ['v-photo','v-galerie'])$(k).disabled=true;
@@ -247,7 +283,7 @@ function fiche(id){
 async function numista(chemin,p){const r=await fetch('https://api.numista.com/v3'+chemin+'?'+new URLSearchParams({lang:'fr',...p}),{headers:{'Numista-API-Key':numi}});
   if(!r.ok)throw Error(r.status===401||r.status===403?'Numista refuse la clé. Vérifie-la dans les réglages.':r.status===429?'Le quota Numista est atteint. Réessaie plus tard.':'Numista ne répond pas pour le moment.');return r.json()}
 const nImg=u=>/^https:\/\/[a-z]+\.numista\.com\//.test(u||'')?esc(u):'';
-const blocCat=(mots,cat)=>`<h3 style="margin-top:28px">Fiche Numista</h3>${numi?`<div id="n-fiche"></div><details id="n-det" ${cat?'':'open'}><summary style="padding:10px 0;font-weight:600">${cat?'Choisir une autre fiche':'Chercher dans le catalogue'}</summary><label>Mots à chercher<input id="n-q" autocomplete="off" value="${esc(mots||cat?.titre||'')}" placeholder="Exemple : double tournois Louis XIII"></label><div class="row" style="margin-top:10px"><button class="main" id="n-go">Chercher</button></div><div class="grid" id="n-liste"></div></details><p class="small" id="n-etat" role="status"></p>`:`<p class="small">${cat?`Choisie : ${esc(cat.titre)}. `:''}Avec la clé Numista gratuite, la fiche complète de la monnaie s'affiche ici.</p><button id="n-cle">Ajouter la clé</button>`}`;
+const blocCat=(mots,cat)=>`<h3 style="margin-top:28px">Fiche Numista</h3>${numi?`<div id="n-fiche"></div><details id="n-det" ${cat?'':'open'}><summary style="padding:10px 0;font-weight:600">${cat?'Choisir une autre fiche':'Chercher dans Numista'}</summary><label>Mots à chercher<input id="n-q" autocomplete="off" value="${esc(mots||cat?.titre||'')}" placeholder="Exemple : double tournois Louis XIII"></label><div class="row" style="margin-top:10px"><button class="main" id="n-go">Chercher</button></div><div class="grid" id="n-liste"></div></details><p class="small" id="n-etat" role="status"></p>`:`<p class="small">${cat?`Choisie : ${esc(cat.titre)}. `:''}Avec la clé Numista gratuite, la fiche complète de la monnaie s'affiche ici.</p><button id="n-cle">Ajouter la clé</button>`}`;
 function brancheCat(t,f){
   if($('n-cle'))$('n-cle').onclick=()=>{$('d').close();va('reglages');$('num').scrollIntoView({block:'center'});$('num').focus({preventScroll:true})};
   if($('n-go'))$('n-go').onclick=()=>catalogue(t);
@@ -274,7 +310,7 @@ const octets=u=>{const b=atob(u.split(',')[1]),a=new Uint8Array(b.length);for(le
 // une monnaie validée rejoint le guide, avec les photos de la personne
 async function valide(t,nom){
   const f=t.fiche,meme=f&&norme(f.nom)===norme(nom);let g=cherche(nom);
-  if(!g){const x=meme?f.guide||{}:{};g={id:'p-'+nid(),nom,perso:true,ep:meme?f.epoque:'',met:arr(x.metaux).join(''),mot:arr(x.motifs).join(''),dmin:+x.diametre_min||0,dmax:+x.diametre_max||0,aim:x.aimant||'p',poids:meme?f.poids:'',freq:0,voir:meme?f.resume:'Nom ajouté par toi.',ressemble:meme?arr(f.autres).map(a=>a.nom).join(', '):'',annees:meme?f.annees:'',attention:meme?f.precautions:'',q:meme?f.recherche:nom};
+  if(!g){const x=meme?f.guide||{}:{};g={id:'p-'+nid(),nom,perso:true,ep:meme?f.epoque:'',met:arr(x.metaux).join(''),mot:arr(x.motifs).join(''),dmin:+x.diametre_min||0,dmax:+x.diametre_max||0,aim:x.aimant||'p',poids:meme?f.poids:'',freq:0,voir:meme?f.resume:'Nom ajouté par toi.',ressemble:meme?arr(f.autres).map(a=>a.nom).join(', '):'',annees:meme?f.annees:'',attention:meme?f.precautions:'',q:meme&&f.recherche||nom};
     perso.push(g);await ecrit('perso',g);const l=photos.get('t-'+t.id);if(l&&meme){await gardePh(g.id,l)}}
   photos.delete('t-'+t.id);await efface('photos','t-'+t.id);
   t.nom=g.nom;t.ref=g.id;t.etat='ok';t.erreur='';await garde(t);dessine();guide();fiche(t.id);
@@ -352,7 +388,8 @@ if('serviceWorker' in navigator){navigator.serviceWorker.addEventListener('messa
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)navigator.serviceWorker.getRegistration().then(r=>r?.update()).catch(()=>{})});
   navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(r=>r.active.postMessage('verifie')).catch(()=>pret('Le mode hors ligne n’a pas pu être installé. Ouvre l’appli dans Safari ou Chrome.'))}else pret('Ce navigateur ne permet pas le mode hors ligne.');
 (async()=>{va('film');
-  try{fiches=await(await fetch('fiches.json')).json()}catch(e){msg('Le guide n’a pas pu être chargé. Rouvre l’appli avec du réseau.',true)}
+  try{fiches=await(await fetch('fiches.json')).json()}catch(e){msg('Le catalogue n’a pas pu être chargé. Rouvre l’appli avec du réseau.',true)}
   try{[carnet,perso,cle,numi]=await Promise.all([tous('carnet'),tous('perso'),regle('cle'),regle('numista')]);cle=cle||'';numi=numi||'';carnet.sort((a,b)=>b.date-a.date);for(const t of carnet)if(t.etat==='encours')t.etat='attente';for(const p of await tous('photos'))if(p.v===2||arr(p.liste).length)photos.set(p.id,arr(p.liste));navigator.storage?.persist?.()}catch(e){msg('La mémoire du téléphone est inaccessible : rien ne sera enregistré. Quitte la navigation privée.',true)}
+  page=String(await regle('page').catch(()=>'')||'');lienPage();
   stop=!!await regle('pause-images').catch(()=>false);{const g=await regle('rangement').catch(()=>null);if(g&&['ep','boite','rien'].includes(g.par)&&['date','nom','lieu'].includes(g.tri))rang=g;$('c-par').value=rang.par;$('c-tri-s').value=rang.tri}dessine();guide();sonde()})();
 }
