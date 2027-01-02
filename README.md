@@ -9,3 +9,5 @@ Application de téléphone pour identifier et répertorier les monnaies trouvée
 - Carte : Leaflet, fond IGN, contours IGN et INSEE.
 
 À chaque nouvelle version, augmenter `V` dans `sw.js`.
+
+`arrivees/` : monnaies déjà validées, que l'appli range seule dans le médaillier. Ajouter `<id>.json` puis `<id>` dans `liste.json`. Ces fichiers sont publics : n'y mettre ni position, ni commune, ni nom de personne.

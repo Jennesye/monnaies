@@ -79,6 +79,26 @@ async function recoitColis(x,t,dire){
   dire('');dessine();fiche(t.id);
   if(reseau&&k.f.est_monnaie)photosPour(t).then(()=>maj(t)).catch(()=>{});
 }
+// ---------- envois directs ----------
+// Les monnaies validées avec Claude sont déposées dans arrivees/ : l'appli les range toute seule, une seule fois.
+let releve=false;
+async function arrivees(){
+  if(releve||!reseau)return;releve=true;let n=0,dernier=null;
+  try{
+    const r=await fetch('arrivees/liste.json?'+Date.now(),{cache:'no-store'});if(!r.ok)throw 0;
+    const liste=arr(await r.json()).filter(x=>/^\w{1,40}$/.test(x)),recus=arr(await regle('recus'));
+    for(const id of liste){if(recus.includes(id))continue;
+      try{
+        const q=await fetch('arrivees/'+id+'.json',{cache:'no-store'});if(!q.ok)throw 0;const k=colis(await q.text());if(!k||!k.vues.length)throw 0;
+        if(!carnet.some(y=>y.colis===k.cle)){
+          const t={id:nid(),date:k.date,vues:k.vues,lieu:k.lieu,note:k.note,gps:null,obs:k.obs,essais:0,rejets:[],fiche:k.f,etat:'ok',erreur:'',nom:k.f.nom,ref:null,colis:k.cle};
+          let g=cherche(t.nom);if(!g){g={id:'p-'+nid(),nom:t.nom,perso:true,ep:'',met:'',mot:'',dmin:0,dmax:0,aim:'',poids:'',freq:0,voir:SEUL,ressemble:'',annees:'',attention:'',q:t.nom};complete(g,t.fiche);await ecrit('perso',g);perso.push(g)}
+          t.nom=g.nom;t.ref=g.id;await ecrit('carnet',t);carnet.unshift(t);dernier=t;n++;photosPour(t).then(()=>{maj(t);guide()}).catch(()=>{})}
+        recus.push(id);await ecrit('reglages',recus,'recus');
+      }catch(e){}}
+  }catch(e){}finally{releve=false}
+  if(n){dessine();guide();msg(n>1?`${n} nouvelles monnaies sont arrivées dans ton médaillier.`:`« ${dernier.nom} » est arrivée dans ton médaillier.`)}
+}
 let page='';
 const lienPage=()=>{$('ouvre-page').hidden=!page;if(page)$('ouvre-page').href=page};
 // lit le presse-papiers ; si le téléphone refuse, propose une case où coller à la main
@@ -103,7 +123,7 @@ for(const i of ['film','photo','galerie'])$(i).onchange=e=>recoit(e.target);
 
 // ---------- réseau ----------
 async function sonde(){let ok=false;if(navigator.onLine!==false){const c=new AbortController(),t=setTimeout(()=>c.abort(),6000);try{ok=(await fetch('ping.txt?'+Date.now(),{cache:'no-store',signal:c.signal})).ok}catch(e){}clearTimeout(t)}
-  const avant=reseau;reseau=ok;$('net').classList.toggle('off',!ok);$('net').textContent=ok?'Tu as du réseau':'Pas de réseau : tu peux filmer quand même';if(avant!==ok)dessine();if(ok){file();telecharge()}else bilan()}
+  const avant=reseau;reseau=ok;$('net').classList.toggle('off',!ok);$('net').textContent=ok?'Tu as du réseau':'Pas de réseau : tu peux filmer quand même';if(avant!==ok)dessine();if(ok){file();telecharge();arrivees()}else bilan()}
 addEventListener('online',sonde);addEventListener('offline',sonde);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sonde()});setInterval(()=>{if(!document.hidden)sonde()},30000);
 
 // ---------- recherche par Claude ----------
