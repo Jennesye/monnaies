@@ -68,6 +68,9 @@ async function recoitColis(x,t,dire){
   const k=colis(x);if(!k)return dire('Je ne trouve pas de résultat à coller. Dans Mes monnaies, touche « Copier pour Monnaies », puis reviens ici.');
   const deja=k.cle&&carnet.find(y=>y.colis===k.cle);if(deja&&deja!==t){fiche(deja.id);return}
   if(!t&&!k.vues.length)return dire('Il manque les photos dans ce résultat. Copie-le à nouveau.');
+  if(t?.etat==='ok'){const g=toutes().find(y=>y.id===t.ref);if(!seul(g))return dire('Sa fiche est déjà remplie.');
+    complete(g,k.f);try{await ecrit('perso',g);t.fiche={...k.f,nom:g.nom};t.colis=k.cle;await garde(t)}catch(e){return dire('Le téléphone n’a plus de place pour enregistrer. Libère de l’espace, puis réessaie.')}
+    annonce={id:t.id,dit:`Fiche complétée avec le résultat « ${k.f.nom} ».`};dessine();guide();fiche(t.id);return}
   const neuf=t?{...t}:{id:nid(),date:k.date,vues:k.vues,lieu:k.lieu,note:k.note,gps:null,obs:k.obs,essais:0,rejets:[],nom:''};
   Object.assign(neuf,{fiche:k.f,etat:'reponse',erreur:'',ref:cherche(k.f.nom)?.id||null,colis:k.cle});
   try{await ecrit('carnet',neuf)}catch(e){return dire('Le téléphone n’a plus de place pour enregistrer. Libère de l’espace, puis réessaie.')}
@@ -231,19 +234,22 @@ const album=(k,retire)=>{const l=arr(photos.get(k));return l.length?`<div class=
 const miennes=id=>carnet.filter(t=>t.etat==='ok'&&t.ref===id);
 const techClaude=f=>`<p>${esc(f.resume)}</p>${ul('Ce qui se voit',f.indices)}${ul('Elle pourrait aussi être',f.autres)}${ul('Pour vérifier',f.tests)}<h3 style="margin-top:20px">Fiche technique</h3>${dlst([['Lu dessus',f.lu],['Époque',FAM[f.epoque]],['Pays',f.pays],['Émise par',f.autorite],['Valeur',f.valeur],['Années',f.annees],['Atelier',f.atelier],['Métal',f.metal],['Diamètre',f.diametre],['Poids',f.poids],['Face',f.avers],['Revers',f.revers],['Tranche',f.tranche],['Histoire',f.histoire]])}${f.precautions?`<p class="alerte">${esc(f.precautions)}</p>`:''}`;
 const mm=f=>f.dmax?(f.dmin===f.dmax?f.dmin+' mm':`${f.dmin} à ${f.dmax} mm`).replaceAll('.',','):'';
-const techGuide=f=>`${f.attention?`<p class="alerte">${esc(f.attention)}</p>`:''}<p>${esc(f.voir)}</p>${dlst([['Époque',FAM[f.ep]],['Années',f.annees],['Métal',[...f.met].map(k=>MET[k]?.[0]).filter(Boolean).join(', ')],['Diamètre',mm(f)],['Poids',f.poids?f.poids+(/\d$/.test(f.poids)?' g':''):''],['Face',f.face],['Revers',f.rev],['Histoire',f.hist],['Aimant',{o:'Colle',p:'Selon les années ou le métal',n:'Non'}[f.aim]],['À ne pas confondre',f.ressemble],['Fréquence',{1:'Courante',2:'Assez courante',3:'Rare'}[f.freq]],['Vérification',f.perso?'':f.src||'Écrite de mémoire, pas encore vérifiée sur une source.']])}`;
+const techGuide=f=>`${f.attention?`<p class="alerte">${esc(f.attention)}</p>`:''}<p>${esc(f.voir)}</p>${dlst([['Époque',FAM[f.ep]],['Années',f.annees],['Métal',[...f.met].map(k=>MET[k]?.[0]).filter(Boolean).join(', ')],['Diamètre',mm(f)],['Poids',f.poids?f.poids+(/\d$/.test(f.poids)?' g':''):''],['Face',f.face],['Revers',f.rev],['Histoire',f.hist],['Aimant',{o:'Colle',p:'Selon les années ou le métal',n:'Non'}[f.aim]],['À ne pas confondre',f.ressemble],['Fréquence',{1:'Courante',2:'Assez courante',3:'Rare'}[f.freq]],['Vérification',f.perso?(seul(f)?'':'Écrite par Claude à partir de tes photos, puis validée par toi.'):f.src||'Écrite de mémoire, pas encore vérifiée sur une source.']])}`;
 function ouvre(h){const D=$('d');D.innerHTML=`<div class="row" style="justify-content:flex-end"><button id="x">Fermer</button></div>`+h;$('x').onclick=()=>D.close();if(!D.open)D.showModal();D.scrollTop=0}
-$('d').onclose=()=>{ouvert=null;$('d').innerHTML=''};
+$('d').onclose=()=>{ouvert=null;annonce={};$('d').innerHTML=''};
 
 const OBS=[['lettres','Lettres et chiffres lisibles'],['diametre','Diamètre en mm'],['poids','Poids en grammes'],['aimant','Un aimant colle dessus ?',['Oui','Un peu','Non']]];
+const voisines=n=>{const l=proches(n);return l.length?`<p style="margin-top:14px">Est-ce une de ces fiches, déjà dans le catalogue ?</p><div class="row" style="margin-top:8px">${l.map(x=>`<button data-proche="${esc(x.id)}">${esc(x.nom)}</button>`).join('')}</div>`:''};
 function fiche(id){
   const t=carnet.find(x=>x.id===id);if(!t)return;ouvert=id;const f=t.fiche,rep=t.etat==='reponse',monnaie=f?.est_monnaie!==false,k=t.ref||'t-'+t.id;
   const gf=t.etat==='ok'&&toutes().find(x=>x.id===t.ref);
   let h=`<h2>${esc(t.nom||f?.nom||'Ta monnaie')}</h2><p><span class="etat">${t.etat==='attente'&&!cle?'Nom à trouver':ETATS[t.etat]}</span> ${rep&&monnaie?`<span class="etat fort">${SUR[f.confiance]||'Incertain'}</span>`:''}</p><div class="strip">${t.vues.map((v,i)=>`<figure><img src="${vue(v)}" alt="Ta monnaie, photo ${i+1}">${t.vues.length>1&&t.etat!=='encours'?`<button data-ote="${i}" aria-label="Retirer la photo ${i+1}" style="margin-top:8px">Retirer</button>`:''}</figure>`).join('')}</div>`;
   if(t.etat!=='encours')h+=`<p class="small" id="v-etat" role="status">${t.vues.length} photo${t.vues.length>1?'s':''} sur ${MAX}. ${t.vues.length<MAX?'Prends les deux faces, de près, puis avec la lumière de côté.':'Retire une photo pour la remplacer.'}</p>${t.vues.length<MAX?`<div class="row"><span class="pick">Ajouter une photo<input id="v-photo" type="file" accept="image/*" capture="environment" aria-label="Ajouter une photo"></span><span class="pick">Mes photos<input id="v-galerie" type="file" accept="image/*" multiple aria-label="Ajouter depuis mes photos"></span></div>`:''}`;
   if(t.erreur)h+=`<p class="alerte">${esc(t.erreur)}</p>`;
-  if(rep&&monnaie)h+=`<h3 style="margin-top:28px">Compare avec ces photos</h3>${album(k)||'<p class="small">Aucune photo de comparaison trouvée.</p>'}<div class="avis"><h3>C'est bien « ${esc(f.nom)} » ?</h3><div class="row" style="margin-top:12px"><button class="main" id="oui">Oui, c'est ça</button><button id="non">Non</button><button id="sais-pas">Je ne sais pas</button></div><div id="corrige" hidden><label style="margin-top:14px">Si tu connais le vrai nom<input id="vrai" list="noms" autocomplete="off"></label><datalist id="noms">${toutes().map(x=>`<option value="${esc(x.nom)}">`).join('')}</datalist><div class="row" style="margin-top:10px"><button class="main" id="vrai-ok">Enregistrer ce nom</button><button id="autre">Chercher autre chose</button></div></div></div>`;
-  if(!rep&&t.etat!=='ok'&&t.etat!=='encours')h+=`<div class="avis">${!cle&&navigator.canShare?`<h3>Trouver son nom</h3><p>Touche le bouton, choisis l'appli Claude, puis envoie. Une nouvelle discussion s'ouvre.</p><button class="main" id="trouve">Trouver son nom</button><p class="small" id="p-etat" role="status"></p>`:''}${cle?'':'<button id="colle-f">Coller le résultat de Mes monnaies</button><div id="colle-fz"></div><p class="small" id="colle-fe" role="status"></p>'}<label style="margin-top:14px">${!cle&&navigator.canShare?'Écris ici le nom donné par Claude':'Tu connais son nom ?'}<input id="vrai" list="noms" autocomplete="off"></label><datalist id="noms">${toutes().map(x=>`<option value="${esc(x.nom)}">`).join('')}</datalist><div class="row" style="margin-top:10px"><button class="main" id="vrai-ok">Enregistrer ce nom</button></div></div>`;
+  if(annonce.id===t.id&&t.etat==='ok')h+=`<p class="avis" id="annonce" role="status">${esc(annonce.dit)}</p>`;
+  if(t.etat==='ok'&&seul(gf))h+=`<div class="avis"><p>Sa fiche du catalogue ne contient que le nom. Identifie la pièce dans Mes monnaies, puis colle le résultat ici pour la remplir.</p><button id="colle-f">Compléter la fiche</button><div id="colle-fz"></div><p class="small" id="colle-fe" role="status"></p></div>`;
+  if(rep&&monnaie)h+=`<h3 style="margin-top:28px">Compare avec ces photos</h3>${album(k)||'<p class="small">Aucune photo de comparaison trouvée.</p>'}<div class="avis"><h3>C'est bien « ${esc(f.nom)} » ?</h3><div class="row" style="margin-top:12px"><button class="main" id="oui">Oui, c'est ça</button><button id="non">Non</button><button id="sais-pas">Je ne sais pas</button></div><p class="small" id="au-cat">${cherche(f.nom)?'Sa fiche est déjà dans le catalogue.':'Pas encore dans le catalogue : sa fiche y sera ajoutée quand tu valideras.'}</p>${cherche(f.nom)?'':voisines(f.nom)}<div id="corrige" hidden><label style="margin-top:14px">Si tu connais le vrai nom<input id="vrai" list="noms" autocomplete="off"></label><datalist id="noms">${toutes().map(x=>`<option value="${esc(x.nom)}">`).join('')}</datalist><div class="row" style="margin-top:10px"><button class="main" id="vrai-ok">Enregistrer ce nom</button><button id="autre">Chercher autre chose</button></div><div id="vois"></div></div></div>`;
+  if(!rep&&t.etat!=='ok'&&t.etat!=='encours')h+=`<div class="avis">${!cle&&navigator.canShare?`<h3>Trouver son nom</h3><p>Touche le bouton, choisis l'appli Claude, puis envoie. Une nouvelle discussion s'ouvre.</p><button class="main" id="trouve">Trouver son nom</button><p class="small" id="p-etat" role="status"></p>`:''}${cle?'':'<button id="colle-f">Coller le résultat de Mes monnaies</button><div id="colle-fz"></div><p class="small" id="colle-fe" role="status"></p>'}<label style="margin-top:14px">${!cle&&navigator.canShare?'Écris ici le nom donné par Claude':'Tu connais son nom ?'}<input id="vrai" list="noms" autocomplete="off"></label><datalist id="noms">${toutes().map(x=>`<option value="${esc(x.nom)}">`).join('')}</datalist><div class="row" style="margin-top:10px"><button class="main" id="vrai-ok">Enregistrer ce nom</button></div><div id="vois"></div></div>`;
   if(rep&&!monnaie)h+=`<p>${esc(f.resume)}</p><button class="main" id="force">Si, c'est bien une monnaie</button>`;
   if(f&&monnaie&&(t.etat!=='ok'||norme(f.nom)===norme(t.nom)))h+=techClaude(f);
   if(gf&&!(f&&norme(f.nom)===norme(t.nom)))h+=techGuide(gf);else if(gf&&!gf.perso)h+=`<h3 style="margin-top:28px">Dans le catalogue</h3>`+techGuide(gf);
@@ -262,11 +268,15 @@ function fiche(id){
   const relance=async()=>{lit();t.etat='attente';t.essais=0;t.erreur='';pause=0;cleKo='';await garde(t);dessine();fiche(id);if(!cle)dit('Cette monnaie est de nouveau à trouver.');else if(!reseau)dit('Pas de réseau. La recherche partira dès que tu en auras, appli ouverte.');file()};
   on('oui',()=>valide(t,f.nom));on('non',()=>{$('corrige').hidden=false;$('vrai').focus()});
   on('sais-pas',async()=>{t.etat='inconnue';await garde(t);dessine();$('d').close()});
-  on('vrai-ok',async()=>{const n=$('vrai').value.trim();if(!n)return;if(f&&norme(n)!==norme(f.nom))t.rejets=[...new Set([...arr(t.rejets),f.nom])];await valide(t,n)});
+  on('vrai-ok',async()=>{const n=$('vrai').value.trim();if(!n)return;if(f&&norme(n)!==norme(f.nom))t.rejets=[...new Set([...arr(t.rejets),f.nom])];
+    // un nom voisin existe : on le propose une fois avant de créer une nouvelle fiche
+    const v=cherche(n)||$('vois').dataset.n===n?'':voisines(n);if(v){$('vois').dataset.n=n;$('vois').innerHTML=v+'<p class="small">Sinon, touche encore « Enregistrer ce nom » pour créer une nouvelle fiche.</p>';return}
+    await valide(t,n)});
   on('autre',()=>{t.rejets=[...new Set([...arr(t.rejets),f.nom])];t.ref=null;photos.delete('t-'+t.id);efface('photos','t-'+t.id);return relance()});
   on('force',()=>{t.force=true;return relance()});
   on('relance',()=>{t.nom='';t.ref=null;photos.delete('t-'+t.id);return relance()});
   on('g-aide',()=>{$('d').close();$('g-det').open=true;va('guide')});
+  const choisit=e=>{const x=e.target.closest('[data-proche]'),g=x&&toutes().find(y=>y.id===x.dataset.proche);if(g)valide(t,g.nom).catch(()=>dit('Ça n’a pas été enregistré. Réessaie.'))};for(const z of $('d').querySelectorAll('.avis'))z.addEventListener('click',choisit);
   on('colle-f',()=>{lit();return colle(t,$('colle-fz'),x=>{if($('colle-fe'))$('colle-fe').textContent=x})});
   on('gps',()=>position(t,false));
   const ditV=x=>{if($('v-etat'))$('v-etat').textContent=x},change=async v=>{const avant=t.vues;t.vues=v;try{await garde(t)}catch(e){t.vues=avant;return ditV('Ça n’a pas été enregistré. Libère de la place dans le téléphone, puis réessaie.')}dessine();guide();if(ouvert===id)fiche(id)};
@@ -311,12 +321,24 @@ async function detail(t,id,choix){
     if(choix){$('n-fiche').scrollIntoView({block:'start'});$('n-oui').onclick=async()=>{try{t.cat={id:+d.id,titre:String(d.title),url:String(d.url||'')};if(t.etat==='ok'||t.etat==='reponse'){await garde(t);fiche(t.id)}else await valide(t,t.cat.titre)}catch(e){dit('Ça n’a pas été enregistré. Réessaie.')}}}else if(!t)$('n-fiche').scrollIntoView({block:'start'});
   }catch(e){dit(e instanceof TypeError?'Le réseau a coupé. Réessaie.':e.message)}}
 const octets=u=>{const b=atob(u.split(',')[1]),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a};
-// une monnaie validée rejoint le guide, avec les photos de la personne
+// une monnaie validée a toujours sa fiche dans le catalogue : elle y est déjà, ou elle est ajoutée
+const SEUL='Nom ajouté par toi.',seul=g=>!!g?.perso&&g.voir===SEUL;
+const METAUX=[[/bronze|billon|cuivre/i,'b'],[/laiton|orichalque/i,'l'],[/\bor\b|électrum/i,'o'],[/argent|billon/i,'a'],[/nickel/i,'n'],[/alumini|zinc/i,'z'],[/plomb/i,'p']];
+function contenu(f){const x=f.guide||{},met=arr(x.metaux).join('')||METAUX.filter(m=>m[0].test(f.metal||'')).map(m=>m[1]).join('');
+  return{ep:f.epoque||'',met,mot:arr(x.motifs).join(''),dmin:+x.diametre_min||0,dmax:+x.diametre_max||0,aim:x.aimant||(met&&/^[bloap]+$/.test(met)?'n':''),poids:f.poids||'',voir:f.resume||'',ressemble:arr(f.autres).map(a=>a.nom).join(', '),annees:f.annees||'',attention:f.precautions||'',q:f.recherche||'',face:f.avers||'',rev:f.revers||'',hist:f.histoire||''}}
+// ne remplit que ce qui manque, sans toucher au reste
+function complete(g,f){let n=0;for(const [k,v] of Object.entries(contenu(f)))if(v&&(!g[k]||(k==='voir'&&seul(g))||(k==='q'&&g.q===g.nom))){g[k]=v;n++}return n}
+// fiches qui partagent un mot rare avec ce nom : « As d'Hadrien » et « Bronze d'Hadrien »
+function proches(nom){const mots=x=>new Set(norme(x).split(' ').filter(m=>m.length>3&&!/^(petit|petite|grand|grande|gros|grosse|bronze|argent|cuivre|monnaie|piece|type|tete|avec|pour|sans|annee|siecle|jeton|medaille|denier)$/.test(m))),T=toutes(),m=[...mots(nom)].filter(w=>{const n=T.filter(f=>mots(f.nom).has(w)).length;return n&&n<=4});
+  return T.map(f=>[f,m.filter(w=>mots(f.nom).has(w)).length]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).slice(0,3).map(x=>x[0])}
+let annonce={};
 async function valide(t,nom){
-  const f=t.fiche,meme=f&&norme(f.nom)===norme(nom);let g=cherche(nom);
-  if(!g){const x=meme?f.guide||{}:{};g={id:'p-'+nid(),nom,perso:true,ep:meme?f.epoque:'',met:arr(x.metaux).join(''),mot:arr(x.motifs).join(''),dmin:+x.diametre_min||0,dmax:+x.diametre_max||0,aim:x.aimant||'p',poids:meme?f.poids:'',freq:0,voir:meme?f.resume:'Nom ajouté par toi.',ressemble:meme?arr(f.autres).map(a=>a.nom).join(', '):'',annees:meme?f.annees:'',attention:meme?f.precautions:'',q:meme&&f.recherche||nom};
-    perso.push(g);await ecrit('perso',g);const l=photos.get('t-'+t.id);if(l&&meme){await gardePh(g.id,l)}}
+  const f=t.fiche,meme=f&&norme(f.nom)===norme(nom);let g=cherche(nom),dit='Sa fiche est déjà dans le catalogue.';
+  if(!g){g={id:'p-'+nid(),nom,perso:true,ep:'',met:'',mot:'',dmin:0,dmax:0,aim:'',poids:'',freq:0,voir:SEUL,ressemble:'',annees:'',attention:'',q:nom};if(meme)complete(g,f);
+    perso.push(g);await ecrit('perso',g);const l=photos.get('t-'+t.id);if(l&&meme)await gardePh(g.id,l);dit=seul(g)?'Nouvelle fiche ajoutée au catalogue, avec le nom seulement.':'Nouvelle fiche ajoutée au catalogue.'}
+  else if(g.perso&&meme&&complete(g,f)){await ecrit('perso',g);dit='Sa fiche a été complétée dans le catalogue.'}
   photos.delete('t-'+t.id);await efface('photos','t-'+t.id);
+  annonce={id:t.id,dit};
   t.nom=g.nom;t.ref=g.id;t.etat='ok';t.erreur='';await garde(t);dessine();guide();fiche(t.id);
   if(reseau&&!photos.get(g.id)?.length)photosPour(t).then(()=>{t.cat&&numi?dessine():maj(t);guide()}).catch(()=>{});
 }
@@ -395,6 +417,7 @@ if('serviceWorker' in navigator){navigator.serviceWorker.addEventListener('messa
 (async()=>{va('film');
   try{fiches=await(await fetch('fiches.json')).json()}catch(e){msg('Le catalogue n’a pas pu être chargé. Rouvre l’appli avec du réseau.',true)}
   try{[carnet,perso,cle,numi]=await Promise.all([tous('carnet'),tous('perso'),regle('cle'),regle('numista')]);cle=cle||'';numi=numi||'';carnet.sort((a,b)=>b.date-a.date);for(const t of carnet)if(t.etat==='encours')t.etat='attente';for(const p of await tous('photos'))if(p.v===2||arr(p.liste).length)photos.set(p.id,arr(p.liste));navigator.storage?.persist?.()}catch(e){msg('La mémoire du téléphone est inaccessible : rien ne sera enregistré. Quitte la navigation privée.',true)}
+  for(const t of carnet){const g=t.etat==='ok'&&t.fiche&&perso.find(x=>x.id===t.ref);if(g&&!g.face&&!g.hist&&norme(t.fiche.nom)===norme(g.nom)&&complete(g,t.fiche))ecrit('perso',g).catch(()=>{})}
   page=String(await regle('page').catch(()=>'')||'');lienPage();
   stop=!!await regle('pause-images').catch(()=>false);{const g=await regle('rangement').catch(()=>null);if(g&&['ep','boite','rien'].includes(g.par)&&['date','nom','lieu'].includes(g.tri))rang=g;$('c-par').value=rang.par;$('c-tri-s').value=rang.tri}dessine();guide();sonde()})();
 }
